@@ -231,6 +231,8 @@ def new_subscribers(cfg, state):
         if chat and texte.startswith("/start") and chat not in abonnes:
             abonnes.add(chat)
             nouveaux.append(chat)
+        elif chat and texte.startswith("/demo"):
+            envoyer_demo(cfg, chat)
         elif chat and texte.startswith("/stop") and chat in abonnes:
             abonnes.discard(chat)
             tg(cfg, "sendMessage", chat_id=chat,
@@ -242,19 +244,43 @@ def new_subscribers(cfg, state):
     return nouveaux
 
 
-def format_alertes(alertes):
-    return "\n\n".join(f"🎾 {a['texte']}\n👉 Réserver : {a['lien']}" for a in alertes)
+# Telegram ne permet pas de colorer le texte : la couleur passe par les emojis et le gras.
+STYLES = {
+    "normal": {"puce": "🎾", "haut": "", "bas": ""},
+    "annulation": {"puce": "🔴", "haut": "🟥🟥🟥🟥🟥🟥🟥🟥\n", "bas": "\n🟥🟥🟥🟥🟥🟥🟥🟥"},
+    "ouverture": {"puce": "🔵", "haut": "", "bas": ""},
+}
 
 
-def send(cfg, chats, alertes, intro=None):
-    text = ((intro + "\n\n") if intro else "") + format_alertes(alertes)
+def envoyer_demo(cfg, chat):
+    """Montre à quoi ressemblent les deux types d'alertes (commande /demo)."""
+    lien = CENTRE_URL.format(id=326)
+    send(cfg, [chat], [{"texte": "Alain Mimoun, jeudi 17/12 à 9h (court 3, 12 €)", "lien": lien}],
+         "🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :", style="annulation")
+    send(cfg, [chat], [{"texte": "Alain Mimoun, samedi 19/12 à 10h (courts 1 ou 2, 12 €)",
+                        "lien": lien}], "📅 Nouveau jour ouvert à la réservation :", style="ouverture")
+    send(cfg, [chat], [], "☝️ Exemples : rouge = annulation, bleu = nouveau jour. Envoie /stop pour arrêter.")
+
+
+def format_alertes(alertes, puce="🎾"):
+    e = html.escape
+    return "\n\n".join(f"{puce} <b>{e(a['texte'])}</b>\n👉 <a href=\"{e(a['lien'])}\">Réserver ce créneau</a>"
+                         for a in alertes)
+
+
+def send(cfg, chats, alertes, intro=None, style="normal"):
+    st = STYLES[style]
+    corps = format_alertes(alertes, st["puce"])
+    text = st["haut"] + (f"<b>{html.escape(intro)}</b>" if intro else "") \
+        + ("\n\n" if intro and corps else "") + corps + st["bas"]
     if not cfg.get("telegram_token") or not chats:
         print("[pas d'envoi Telegram]\n" + text)
         return
     partis = []
     for chat in chats:
         try:
-            tg(cfg, "sendMessage", chat_id=chat, text=text, disable_web_page_preview=True)
+            tg(cfg, "sendMessage", chat_id=chat, text=text, parse_mode="HTML",
+               disable_web_page_preview=True)
         except RuntimeError as e:
             if ": 403 " in str(e):  # la personne a bloqué ou supprimé le bot
                 partis.append(chat)
@@ -316,7 +342,8 @@ def check_once(cfg, state):
     abonnes = [c for c in state.get("abonnes", []) if c not in nouveaux_abonnes]
     # Bienvenue : la liste complète de ce qui est libre en ce moment
     if nouveaux_abonnes:
-        intro = ("✅ C'est parti ! Je te préviens dès qu'un court se libère.\n"
+        intro = ("✅ C'est parti ! Je te préviens dès qu'un court se libère "
+                 "(🔴 rouge = annulation, 🔵 bleu = nouveau jour ouvert). /demo pour voir un exemple.\n\n"
                  "Voici ce qui est libre en ce moment :")
         if slots:
             send(cfg, nouveaux_abonnes, limit(cfg, group(slots)), intro)
@@ -327,10 +354,11 @@ def check_once(cfg, state):
     partis = []
     if abonnes and annulations:
         partis += send(cfg, abonnes, limit(cfg, group(annulations)),
-                       "🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :") or []
+                       "🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :",
+                       style="annulation") or []
     if abonnes and ouvertures:
         partis += send(cfg, abonnes, limit(cfg, group(ouvertures)),
-                       "📅 Nouveau jour ouvert à la réservation :") or []
+                       "📅 Nouveau jour ouvert à la réservation :", style="ouverture") or []
     state["abonnes"] = [c for c in state.get("abonnes", []) if c not in partis]
     # On oublie les créneaux repris : s'ils se libèrent de nouveau, on réalerte.
     state.update(vus=sorted(current), jours_connus={c: sorted(j) for c, j in connus.items()},

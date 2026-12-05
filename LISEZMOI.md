@@ -3,12 +3,14 @@
 Le bot surveille **tennispadel.paris.fr** **chaque minute, 24h/24**, et envoie deux types d'alertes **Telegram**,
 toujours avec le lien de réservation :
 
-> 🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :
-> 🎾 Alain Mimoun, jeudi 17/12 à 9h (court 3, 12 €)
-> 👉 Réserver : https://tennispadel.paris.fr/…centre-sportif&id=326
+> 🟥🟥🟥🟥🟥🟥🟥🟥
+> **🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :**
+> 🔴 Alain Mimoun, jeudi 17/12 à 9h (court 3, 12 €)
+> 👉 Réserver ce créneau (lien)
+> 🟥🟥🟥🟥🟥🟥🟥🟥
 
-> 📅 Nouveau jour ouvert à la réservation :
-> 🎾 Alain Mimoun, samedi 19/12 à 10h (courts 1 ou 2, 12 €)
+> **📅 Nouveau jour ouvert à la réservation :**
+> 🔵 Alain Mimoun, samedi 19/12 à 10h (courts 1 ou 2, 12 €)
 
 Comment le bot fait la différence : si un créneau se libère sur un jour déjà ouvert à la réservation, c'est qu'il
 a été annulé puis remis en ligne. S'il apparaît sur un jour qui vient d'entrer dans la période des 14 jours, c'est
@@ -26,7 +28,7 @@ de 8h à la fermeture, sur les 14 jours ouverts à la réservation. C'est gratui
 2. Ouvrir le lien du bot qu'on lui envoie (`https://t.me/<nom_du_bot>`), puis appuyer sur **Démarrer**.
 
 Dans la minute, il reçoit la liste de ce qui est libre. Ensuite, il ne reçoit que les créneaux qui se libèrent.
-Plusieurs personnes peuvent s'abonner au même bot. Pour arrêter les alertes : envoyer `/stop` au bot (ou le bloquer).
+Plusieurs personnes peuvent s'abonner au même bot. Pour arrêter les alertes : envoyer `/stop` au bot (ou le bloquer). `/demo` montre un exemple de chaque alerte.
 
 ## Mise en place (déjà faite)
 
