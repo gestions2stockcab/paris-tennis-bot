@@ -1,0 +1,40 @@
+# Lance le bot toutes les 5 minutes, de 7h à 23h (heure de Paris), gratuitement sur GitHub.
+name: Surveillance Paris Tennis
+
+on:
+  schedule:
+    - cron: "*/5 5-22 * * *"   # en UTC : couvre 7h-23h à Paris (été comme hiver)
+  workflow_dispatch: {}         # bouton « Run workflow » pour lancer à la main
+
+concurrency:
+  group: surveillance
+  cancel-in-progress: false
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      # Mémoire des créneaux déjà signalés (pour ne pas renvoyer les mêmes alertes)
+      - uses: actions/cache/restore@v4
+        with:
+          path: etat.json
+          key: etat-${{ github.run_id }}
+          restore-keys: etat-
+
+      - name: Vérifier les courts
+        env:
+          TZ: Europe/Paris
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          WHATSAPP_DESTINATAIRE: ${{ secrets.WHATSAPP_DESTINATAIRE }}
+          WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
+        run: python3 tennis_bot.py surveiller --une-fois
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: etat.json
+          key: etat-${{ github.run_id }}
