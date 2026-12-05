@@ -1,11 +1,18 @@
 # 🎾 Bot Paris Tennis : alertes Telegram pour Franck
 
-Le bot surveille **tennispadel.paris.fr** **chaque minute, 24h/24**. Dès qu'un créneau se libère
-(annulation remise en ligne, nouveau jour ouvert), il envoie un message **Telegram** avec le lien de réservation :
+Le bot surveille **tennispadel.paris.fr** **chaque minute, 24h/24**, et envoie deux types d'alertes **Telegram**,
+toujours avec le lien de réservation :
 
-> 🔔 Nouveau créneau libre !
+> 🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :
 > 🎾 Alain Mimoun, jeudi 17/12 à 9h (court 3, 12 €)
 > 👉 Réserver : https://tennispadel.paris.fr/…centre-sportif&id=326
+
+> 📅 Nouveau jour ouvert à la réservation :
+> 🎾 Alain Mimoun, samedi 19/12 à 10h (courts 1 ou 2, 12 €)
+
+Comment le bot fait la différence : si un créneau se libère sur un jour déjà ouvert à la réservation, c'est qu'il
+a été annulé puis remis en ligne. S'il apparaît sur un jour qui vient d'entrer dans la période des 14 jours, c'est
+une ouverture.
 
 Le lien ouvre la page du centre. Franck choisit l'heure, puis appuie sur « Réserver ce créneau ». Il doit être
 connecté à son compte Paris Tennis dans le navigateur de son téléphone.

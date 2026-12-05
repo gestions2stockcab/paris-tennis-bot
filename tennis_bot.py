@@ -114,9 +114,10 @@ def fetch_slots(centre_id):
     page = http_get(CENTRE_URL.format(id=centre_id))
     nom = re.search(r"<title>.*?-\s*(.*?)\s*-", page, re.S)
     today = dt.date.today()
-    slots = []
+    slots, days = [], []
     for day_block in re.split(r'<h3 class="tc-center-list-court-date[^"]*">', page)[1:]:
         day = parse_date(clean(day_block.split("</h3>", 1)[0]), today)
+        days.append(day.isoformat())
         for court_block in re.split(r'<h4 class="tc-center-list-court-number[^"]*">', day_block)[1:]:
             court = clean(court_block.split("</h4>", 1)[0])
             for sid, heure, prix in re.findall(
@@ -124,10 +125,14 @@ def fetch_slots(centre_id):
                     r'radio-price[^"]*">(.*?)</p>', court_block, re.S):
                 slots.append({"date": day.isoformat(), "heure": int(heure), "court": court,
                               "prix": clean(prix), "id_creneau": sid})
-    return (clean(nom.group(1)) if nom else None), slots
+    return (clean(nom.group(1)) if nom else None), slots, days
 
 
 # ---------------------------------------------------------------- Filtrage
+
+# Infos du dernier passage : jours affichés par centre, centres qui n'ont pas répondu
+DERNIER_PASSAGE = {"jours": {}, "echecs": set()}
+
 
 def load_config():
     if not CONFIG_PATH.exists():
@@ -152,11 +157,14 @@ def find_free(cfg, centres=None):
     horizon = dt.date.today() + dt.timedelta(days=int(cfg.get("jours_a_l_avance", 14)))
     now, marge = dt.datetime.now(), dt.timedelta(minutes=cfg.get("marge_minutes", 60))
     found = []
+    DERNIER_PASSAGE["jours"], DERNIER_PASSAGE["echecs"] = {}, set()
     for cid in ids:
         try:
-            nom, slots = fetch_slots(cid)
+            nom, slots, days = fetch_slots(cid)
+            DERNIER_PASSAGE["jours"][cid] = days
         except Exception as e:  # un centre en erreur ne bloque pas les autres
             print(f"  ! centre {cid}: {e}", file=sys.stderr)
+            DERNIER_PASSAGE["echecs"].add(cid)
             continue
         nom = nom or (centres or {}).get(cid, {}).get("nom", f"Centre {cid}")
         for s in slots:
@@ -284,7 +292,27 @@ def check_once(cfg, state):
     slots = find_free(cfg)
     current = {key(s) for s in slots}
     seen = set(state.get("vus", []))
+    # Un centre qui n'a pas répondu garde ses créneaux en mémoire (sinon fausses alertes au retour)
+    echecs = DERNIER_PASSAGE["echecs"]
+    current |= {k for k in seen if k.split("|", 1)[0] in echecs}
     new = [s for s in slots if key(s) not in seen]
+
+    # Jours déjà ouverts à la réservation : un créneau qui apparaît sur un de ces jours
+    # vient d'une annulation ; sur un jour jamais vu, c'est un nouveau jour qui ouvre.
+    today = dt.date.today().isoformat()
+    connus = state.get("jours_connus")
+    premier = connus is None  # première version sans cette mémoire : tout compte comme connu
+    connus = {cid: {d for d in jours if d >= today} for cid, jours in (connus or {}).items()}
+    annulations, ouvertures = [], []
+    for s in new:
+        jours = connus.get(s["centre_id"])
+        if premier or jours is None or s["date"] in jours:
+            annulations.append(s)
+        else:
+            ouvertures.append(s)
+    for cid, jours in DERNIER_PASSAGE["jours"].items():
+        connus.setdefault(cid, set()).update(jours)
+
     abonnes = [c for c in state.get("abonnes", []) if c not in nouveaux_abonnes]
     # Bienvenue : la liste complète de ce qui est libre en ce moment
     if nouveaux_abonnes:
@@ -295,12 +323,17 @@ def check_once(cfg, state):
         else:
             send(cfg, nouveaux_abonnes, [], intro.replace("Voici ce qui est libre en ce moment :",
                                                           "Rien de libre pour l'instant."))
-    # Ensuite : uniquement les créneaux qui viennent de se libérer
-    if new and abonnes:
-        partis = send(cfg, abonnes, limit(cfg, group(new)), "🔔 Nouveau créneau libre !") or []
-        state["abonnes"] = [c for c in state.get("abonnes", []) if c not in partis]
+    # Ensuite : uniquement les créneaux qui viennent de se libérer, selon leur origine
+    partis = []
+    if abonnes and annulations:
+        partis += send(cfg, abonnes, limit(cfg, group(annulations)),
+                       "🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :") or []
+    if abonnes and ouvertures:
+        partis += send(cfg, abonnes, limit(cfg, group(ouvertures)),
+                       "📅 Nouveau jour ouvert à la réservation :") or []
+    state["abonnes"] = [c for c in state.get("abonnes", []) if c not in partis]
     # On oublie les créneaux repris : s'ils se libèrent de nouveau, on réalerte.
-    state.update(vus=sorted(current),
+    state.update(vus=sorted(current), jours_connus={c: sorted(j) for c, j in connus.items()},
                  derniere_verif=dt.datetime.now().isoformat(timespec="seconds"))
     STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     return slots, new
