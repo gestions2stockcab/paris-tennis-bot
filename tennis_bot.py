@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bot Paris Tennis Padel : surveille les courts réservables et envoie des alertes WhatsApp
+Bot Paris Tennis Padel : surveille les courts réservables et envoie des alertes Telegram
 avec un lien de réservation.
 
 Source : https://tennispadel.paris.fr (pages publiques, aucune connexion au compte requise).
@@ -11,7 +11,7 @@ Usage :
   python3 tennis_bot.py libres             # affiche les créneaux réservables selon config.json
   python3 tennis_bot.py surveiller         # tourne en boucle et alerte des nouveaux créneaux
   python3 tennis_bot.py surveiller --une-fois   # une seule vérification (cron, GitHub Actions)
-  python3 tennis_bot.py test-alerte        # envoie un message de test
+  python3 tennis_bot.py test-alerte        # envoie un message de test aux abonnés
 """
 import argparse
 import datetime as dt
@@ -111,12 +111,8 @@ def load_config():
     if not CONFIG_PATH.exists():
         sys.exit(f"Fichier manquant : {CONFIG_PATH}. Copie config.exemple.json en config.json.")
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    # Les secrets peuvent aussi venir de variables d'environnement (GitHub Actions)
-    wa = cfg.setdefault("whatsapp", {})
-    for k in ("token", "phone_number_id", "destinataire", "apikey"):
-        env = os.environ.get("WHATSAPP_" + k.upper())
-        if env:
-            wa[k] = env
+    # Le token du bot Telegram vient d'une variable d'environnement (secret GitHub)
+    cfg["telegram_token"] = os.environ.get("TELEGRAM_TOKEN") or cfg.get("telegram_token", "")
     return cfg
 
 
@@ -177,44 +173,57 @@ def group(slots):
     return out
 
 
-# ---------------------------------------------------------------- Envoi des alertes
+# ---------------------------------------------------------------- Telegram
 
-def _post(url, data=None, headers=None, json_body=None):
-    if json_body is not None:
-        data = json.dumps(json_body).encode()
-        headers = {**(headers or {}), "Content-Type": "application/json"}
-    req = urllib.request.Request(url, data=data, headers=headers or {})
+def tg(cfg, method, **params):
+    token = cfg.get("telegram_token")
+    if not token:
+        return None
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/{method}",
+        data=json.dumps(params).encode(), headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return r.read().decode()
+            return json.loads(r.read())["result"]
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"{e.code} {e.read().decode(errors='replace')[:300]}") from None
+        raise RuntimeError(f"Telegram {method}: {e.code} {e.read().decode(errors='replace')[:200]}") from None
 
 
-def send(cfg, alertes, intro=None):
-    """Envoie une liste d'alertes [{texte, lien}] via le canal configuré."""
-    wa = cfg.get("whatsapp", {})
-    mode = wa.get("mode", "console")
-    if mode == "meta":
-        # API officielle WhatsApp Cloud (Meta) : un message modèle par créneau.
-        url = f"https://graph.facebook.com/v21.0/{wa['phone_number_id']}/messages"
-        for a in alertes:
-            _post(url, headers={"Authorization": f"Bearer {wa['token']}"}, json_body={
-                "messaging_product": "whatsapp", "to": wa["destinataire"], "type": "template",
-                "template": {"name": wa.get("modele", "alerte_court"),
-                             "language": {"code": wa.get("langue", "fr")},
-                             "components": [{"type": "body", "parameters": [
-                                 {"type": "text", "text": a["texte"]},
-                                 {"type": "text", "text": a["lien"]}]}]}})
+def new_subscribers(cfg, state):
+    """Enregistre les personnes qui ont appuyé sur « Démarrer » dans le bot. Renvoie les nouvelles."""
+    updates = tg(cfg, "getUpdates", offset=state.get("tg_offset", 0), timeout=0) or []
+    abonnes, nouveaux = set(state.get("abonnes", [])), []
+    for u in updates:
+        state["tg_offset"] = u["update_id"] + 1
+        msg = u.get("message") or {}
+        chat = msg.get("chat", {}).get("id")
+        if chat and (msg.get("text") or "").startswith("/start") and chat not in abonnes:
+            abonnes.add(chat)
+            nouveaux.append(chat)
+    state["abonnes"] = sorted(abonnes)
+    return nouveaux
+
+
+def format_alertes(alertes):
+    return "\n\n".join(f"🎾 {a['texte']}\n👉 Réserver : {a['lien']}" for a in alertes)
+
+
+def send(cfg, chats, alertes, intro=None):
+    text = ((intro + "\n\n") if intro else "") + format_alertes(alertes)
+    if not cfg.get("telegram_token") or not chats:
+        print("[pas d'envoi Telegram]\n" + text)
         return
-    text = "\n\n".join(([intro] if intro else []) +
-                       [f"🎾 {a['texte']}\n👉 {a['lien']}" for a in alertes])
-    if mode == "callmebot":
-        q = urllib.parse.urlencode({"phone": wa["destinataire"], "text": text,
-                                    "apikey": wa["apikey"]})
-        _post("https://api.callmebot.com/whatsapp.php?" + q)
-    else:
-        print("[aucun canal configuré, message affiché ici]\n" + text)
+    for chat in chats:
+        tg(cfg, "sendMessage", chat_id=chat, text=text, disable_web_page_preview=True)
+
+
+def limit(cfg, alertes):
+    max_n = int(cfg.get("max_alertes_par_message", 15))
+    if len(alertes) <= max_n:
+        return alertes
+    extra = len(alertes) - max_n + 1
+    return alertes[:max_n - 1] + [{"texte": f"et {extra} autres créneaux libres",
+                                   "lien": alertes[0]["lien"]}]
 
 
 # ---------------------------------------------------------------- Commandes
@@ -233,21 +242,26 @@ def cmd_libres(_):
 
 
 def check_once(cfg, state):
+    nouveaux_abonnes = new_subscribers(cfg, state)
     slots = find_free(cfg)
     current = {key(s) for s in slots}
     seen = set(state.get("vus", []))
     new = [s for s in slots if key(s) not in seen]
-    first_run = not state.get("initialise")
-    alertes = group(new)
-    max_n = int(cfg.get("max_alertes_par_verif", 10))
-    if alertes and not (first_run and not cfg.get("alerter_au_demarrage", True)):
-        if len(alertes) > max_n:  # évite de spammer lors de l'ouverture d'un nouveau jour
-            extra = len(alertes) - max_n + 1
-            alertes = alertes[:max_n - 1] + [{
-                "texte": f"et {extra} autres créneaux libres", "lien": alertes[0]["lien"]}]
-        send(cfg, alertes)
+    abonnes = [c for c in state.get("abonnes", []) if c not in nouveaux_abonnes]
+    # Bienvenue : la liste complète de ce qui est libre en ce moment
+    if nouveaux_abonnes:
+        intro = ("✅ C'est parti ! Je te préviens dès qu'un court se libère.\n"
+                 "Voici ce qui est libre en ce moment :")
+        if slots:
+            send(cfg, nouveaux_abonnes, limit(cfg, group(slots)), intro)
+        else:
+            send(cfg, nouveaux_abonnes, [], intro.replace("Voici ce qui est libre en ce moment :",
+                                                          "Rien de libre pour l'instant."))
+    # Ensuite : uniquement les créneaux qui viennent de se libérer
+    if new and abonnes:
+        send(cfg, abonnes, limit(cfg, group(new)), "🔔 Nouveau créneau libre !")
     # On oublie les créneaux repris : s'ils se libèrent de nouveau, on réalerte.
-    state.update(vus=sorted(current), initialise=True,
+    state.update(vus=sorted(current),
                  derniere_verif=dt.datetime.now().isoformat(timespec="seconds"))
     STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     return slots, new
@@ -272,10 +286,13 @@ def cmd_surveiller(args):
 
 def cmd_test(_):
     cfg = load_config()
+    state = json.loads(STATE_PATH.read_text()) if STATE_PATH.exists() else {}
+    new_subscribers(cfg, state)
+    STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     centre = str((cfg.get("centres") or [326])[0])
-    send(cfg, [{"texte": "Test : le bot Paris Tennis est bien branché",
-                "lien": CENTRE_URL.format(id=centre)}])
-    print("Message de test envoyé.")
+    send(cfg, state.get("abonnes", []), [{"texte": "Test : le bot Paris Tennis est bien branché",
+                                          "lien": CENTRE_URL.format(id=centre)}])
+    print(f"Test envoyé à {len(state.get('abonnes', []))} abonné(s).")
 
 
 def main():
