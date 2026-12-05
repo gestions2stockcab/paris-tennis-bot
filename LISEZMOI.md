@@ -1,7 +1,7 @@
 # 🎾 Bot Paris Tennis : alertes Telegram pour Franck
 
-Le bot surveille **tennispadel.paris.fr** toutes les 5 minutes, de 7h à 23h. Dès qu'un créneau
-se libère, il envoie un message **Telegram** avec le lien de réservation :
+Le bot surveille **tennispadel.paris.fr** **chaque minute, 24h/24**. Dès qu'un créneau se libère
+(annulation remise en ligne, nouveau jour ouvert), il envoie un message **Telegram** avec le lien de réservation :
 
 > 🔔 Nouveau créneau libre !
 > 🎾 Alain Mimoun, jeudi 17/12 à 9h (court 3, 12 €)
@@ -18,13 +18,14 @@ de 8h à la fermeture, sur les 14 jours ouverts à la réservation. C'est gratui
 1. Installer l'appli **Telegram**.
 2. Ouvrir le lien du bot qu'on lui envoie (`https://t.me/<nom_du_bot>`), puis appuyer sur **Démarrer**.
 
-Dans les 5 minutes, il reçoit la liste de ce qui est libre. Ensuite, il ne reçoit que les créneaux qui se libèrent.
-Plusieurs personnes peuvent s'abonner au même bot : chacune appuie simplement sur « Démarrer ».
+Dans la minute, il reçoit la liste de ce qui est libre. Ensuite, il ne reçoit que les créneaux qui se libèrent.
+Plusieurs personnes peuvent s'abonner au même bot. Pour arrêter les alertes : envoyer `/stop` au bot (ou le bloquer).
 
 ## Mise en place (déjà faite)
 
 - Bot créé avec **@BotFather** dans Telegram.
-- Le code tourne sur GitHub Actions (dépôt privé), dans `.github/workflows/surveillance.yml`.
+- Le code tourne sur GitHub Actions (dépôt public, donc gratuit et sans limite de minutes), dans `.github/workflows/surveillance.yml`.
+  Chaque exécution surveille pendant environ 5h30, et la suivante prend le relais automatiquement.
 - Le token du bot est stocké dans le secret GitHub `TELEGRAM_TOKEN` (*Settings › Secrets and variables › Actions*).
 
 ## Commandes utiles (sur un ordinateur)
@@ -50,6 +51,7 @@ python3 tennis_bot.py test-alerte     # envoie un message de test aux abonnés
 | `jours` | Jours voulus, par exemple `["mardi", "jeudi"]` |
 | `heure_min` / `heure_max` | Plage d'heures de début |
 | `jours_a_l_avance` | Nombre de jours à surveiller (14 = toute la période de réservation) |
+| `intervalle_secondes` | Délai entre deux vérifications (60 par défaut, 30 au minimum) |
 | `marge_minutes` | Ignore les créneaux qui commencent dans moins de X minutes |
 | `max_alertes_par_message` | Nombre maximum de créneaux listés dans un message |
 
