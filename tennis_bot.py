@@ -376,8 +376,9 @@ def cmd_surveiller(args):
         debut = time.time()
         try:
             slots, new = check_once(cfg, state)
-            print(f"{dt.datetime.now():%d/%m %H:%M:%S} {len(slots)} réservables, {len(new)} nouveaux",
-                  flush=True)
+            # Le journal GitHub est public : on n'affiche que le nombre d'abonnés, jamais qui.
+            print(f"{dt.datetime.now():%d/%m %H:%M:%S} {len(slots)} réservables, {len(new)} nouveaux, "
+                  f"{len(state.get('abonnes', []))} abonné(s)", flush=True)
         except Exception as e:
             print(f"{dt.datetime.now():%d/%m %H:%M:%S} erreur : {e}", file=sys.stderr, flush=True)
             if args.une_fois:
