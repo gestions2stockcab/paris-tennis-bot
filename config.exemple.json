@@ -1,0 +1,35 @@
+{
+  "centres": [
+    120,
+    257,
+    188,
+    126
+  ],
+  "courts": [],
+  "jours": [
+    "lundi",
+    "mardi",
+    "mercredi",
+    "jeudi",
+    "vendredi",
+    "samedi",
+    "dimanche"
+  ],
+  "heure_min": 8,
+  "heure_max": 21,
+  "jours_a_l_avance": 14,
+  "marge_minutes": 60,
+  "intervalle_minutes": 5,
+  "alerter_au_demarrage": true,
+  "pause_entre_requetes": 1,
+  "max_alertes_par_verif": 10,
+  "whatsapp": {
+    "mode": "console",
+    "destinataire": "33612345678",
+    "phone_number_id": "",
+    "token": "",
+    "modele": "alerte_court",
+    "langue": "fr",
+    "apikey": ""
+  }
+}
