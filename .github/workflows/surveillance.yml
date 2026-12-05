@@ -1,19 +1,23 @@
-# Lance le bot toutes les 5 minutes, de 7h à 23h (heure de Paris), gratuitement sur GitHub.
+# Surveille Paris Tennis en continu : une vérification par minute, 24h/24.
+# Chaque exécution tourne environ 5h30 ; la suivante est déjà en file d'attente pour prendre le relais.
 name: Surveillance Paris Tennis
 
 on:
   schedule:
-    - cron: "*/5 5-22 * * *"   # en UTC : couvre 7h-23h à Paris (été comme hiver)
-  workflow_dispatch: {}         # bouton « Run workflow » pour lancer à la main
+    - cron: "*/20 * * * *"   # garde toujours une exécution en attente
+  workflow_dispatch: {}       # bouton « Run workflow » pour lancer à la main
 
 concurrency:
   group: surveillance
   cancel-in-progress: false
 
+permissions:
+  contents: write   # uniquement pour le « maintien en vie » ci-dessous
+
 jobs:
   verifier:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
@@ -24,14 +28,25 @@ jobs:
           key: etat-tg-${{ github.run_id }}
           restore-keys: etat-tg-
 
-      - name: Vérifier les courts
+      - name: Surveiller les courts (chaque minute)
         env:
           TZ: Europe/Paris
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: python3 tennis_bot.py surveiller --une-fois
+        run: python3 tennis_bot.py surveiller --duree 330
 
       - uses: actions/cache/save@v4
         if: always()
         with:
           path: etat.json
           key: etat-tg-${{ github.run_id }}
+
+      # GitHub met en pause les automatisations d'un dépôt sans activité depuis 60 jours :
+      # un commit vide tous les 50 jours l'en empêche.
+      - name: Maintien en vie
+        run: |
+          if [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 4320000 ]; then
+            git config user.name "paris-tennis-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Maintien en vie de la surveillance"
+            git push
+          fi
