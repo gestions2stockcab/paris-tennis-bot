@@ -17,24 +17,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Mémoire des créneaux déjà signalés (pour ne pas renvoyer les mêmes alertes)
+      # Mémoire : abonnés Telegram et créneaux déjà signalés
       - uses: actions/cache/restore@v4
         with:
           path: etat.json
-          key: etat-${{ github.run_id }}
-          restore-keys: etat-
+          key: etat-tg-${{ github.run_id }}
+          restore-keys: etat-tg-
 
       - name: Vérifier les courts
         env:
           TZ: Europe/Paris
-          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
-          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
-          WHATSAPP_DESTINATAIRE: ${{ secrets.WHATSAPP_DESTINATAIRE }}
-          WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: python3 tennis_bot.py surveiller --une-fois
 
       - uses: actions/cache/save@v4
         if: always()
         with:
           path: etat.json
-          key: etat-${{ github.run_id }}
+          key: etat-tg-${{ github.run_id }}
