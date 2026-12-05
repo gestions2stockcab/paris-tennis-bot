@@ -17,7 +17,7 @@
   "heure_max": 21,
   "jours_a_l_avance": 14,
   "marge_minutes": 60,
-  "intervalle_minutes": 5,
   "pause_entre_requetes": 1,
-  "max_alertes_par_message": 15
+  "max_alertes_par_message": 15,
+  "intervalle_secondes": 60
 }

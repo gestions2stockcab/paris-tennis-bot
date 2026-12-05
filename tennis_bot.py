@@ -10,7 +10,8 @@ Usage :
   python3 tennis_bot.py centres            # liste les centres et leurs numéros
   python3 tennis_bot.py libres             # affiche les créneaux réservables selon config.json
   python3 tennis_bot.py surveiller         # tourne en boucle et alerte des nouveaux créneaux
-  python3 tennis_bot.py surveiller --une-fois   # une seule vérification (cron, GitHub Actions)
+  python3 tennis_bot.py surveiller --une-fois   # une seule vérification
+  python3 tennis_bot.py surveiller --duree 340  # surveille 340 min puis s'arrête (GitHub Actions)
   python3 tennis_bot.py test-alerte        # envoie un message de test aux abonnés
 """
 import argparse
@@ -45,13 +46,34 @@ _opener.addheaders = [("User-Agent", UA)]
 _session_ok = False
 
 
+def retry(fn, essais=4):
+    """Réessaie après une coupure réseau passagère (2 s, 5 s, 10 s)."""
+    for i, pause in enumerate([2, 5, 10, None][:essais]):
+        try:
+            return fn()
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429:
+                raise
+            if pause is None:
+                raise
+            time.sleep(pause)
+
+
 def http_get(url, timeout=30):
     global _session_ok
-    if not _session_ok:
-        _opener.open(HOME_URL, timeout=timeout).read()
-        _session_ok = True
-    with _opener.open(url, timeout=timeout) as r:
-        return r.read().decode("utf-8", errors="replace")
+
+    def fetch():
+        global _session_ok
+        if not _session_ok:
+            _opener.open(HOME_URL, timeout=timeout).read()
+            _session_ok = True
+        with _opener.open(url, timeout=timeout) as r:
+            return r.read().decode("utf-8", errors="replace")
+    try:
+        return retry(fetch)
+    except Exception:
+        _session_ok = False  # on repartira d'une session neuve
+        raise
 
 
 def clean(s):
@@ -183,8 +205,7 @@ def tg(cfg, method, **params):
         f"https://api.telegram.org/bot{token}/{method}",
         data=json.dumps(params).encode(), headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read())["result"]
+        return retry(lambda: json.loads(urllib.request.urlopen(req, timeout=30).read())["result"])
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Telegram {method}: {e.code} {e.read().decode(errors='replace')[:200]}") from None
 
@@ -270,18 +291,21 @@ def check_once(cfg, state):
 def cmd_surveiller(args):
     cfg = load_config()
     state = json.loads(STATE_PATH.read_text()) if STATE_PATH.exists() else {}
-    every = max(int(cfg.get("intervalle_minutes", 5)), 2)
+    every = max(int(cfg.get("intervalle_secondes", 60)), 30)
+    fin = time.time() + args.duree * 60 if args.duree else None
     while True:
+        debut = time.time()
         try:
             slots, new = check_once(cfg, state)
-            print(f"{dt.datetime.now():%d/%m %H:%M} {len(slots)} réservables, {len(new)} nouveaux")
+            print(f"{dt.datetime.now():%d/%m %H:%M:%S} {len(slots)} réservables, {len(new)} nouveaux",
+                  flush=True)
         except Exception as e:
-            print(f"{dt.datetime.now():%d/%m %H:%M} erreur : {e}", file=sys.stderr)
+            print(f"{dt.datetime.now():%d/%m %H:%M:%S} erreur : {e}", file=sys.stderr, flush=True)
             if args.une_fois:
                 sys.exit(1)
-        if args.une_fois:
+        if args.une_fois or (fin and time.time() + every > fin):
             return
-        time.sleep(every * 60)
+        time.sleep(max(every - (time.time() - debut), 5))
 
 
 def cmd_test(_):
@@ -302,6 +326,8 @@ def main():
     sub.add_parser("libres").set_defaults(f=cmd_libres)
     s = sub.add_parser("surveiller")
     s.add_argument("--une-fois", action="store_true", help="une seule vérification (pour cron)")
+    s.add_argument("--duree", type=int, default=0,
+                   help="s'arrête au bout de N minutes (pour GitHub Actions)")
     s.set_defaults(f=cmd_surveiller)
     sub.add_parser("test-alerte").set_defaults(f=cmd_test)
     a = p.parse_args()
