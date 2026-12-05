@@ -211,16 +211,25 @@ def tg(cfg, method, **params):
 
 
 def new_subscribers(cfg, state):
-    """Enregistre les personnes qui ont appuyé sur « Démarrer » dans le bot. Renvoie les nouvelles."""
+    """Gère les abonnements : « Démarrer » inscrit, /stop ou bot bloqué désinscrit.
+    Renvoie les nouveaux abonnés."""
     updates = tg(cfg, "getUpdates", offset=state.get("tg_offset", 0), timeout=0) or []
     abonnes, nouveaux = set(state.get("abonnes", [])), []
     for u in updates:
         state["tg_offset"] = u["update_id"] + 1
         msg = u.get("message") or {}
         chat = msg.get("chat", {}).get("id")
-        if chat and (msg.get("text") or "").startswith("/start") and chat not in abonnes:
+        texte = (msg.get("text") or "").strip().lower()
+        if chat and texte.startswith("/start") and chat not in abonnes:
             abonnes.add(chat)
             nouveaux.append(chat)
+        elif chat and texte.startswith("/stop") and chat in abonnes:
+            abonnes.discard(chat)
+            tg(cfg, "sendMessage", chat_id=chat,
+               text="👋 C'est noté, tu ne recevras plus d'alertes. Envoie /start pour te réabonner.")
+        member = u.get("my_chat_member") or {}
+        if member.get("new_chat_member", {}).get("status") == "kicked":  # bot bloqué
+            abonnes.discard(member.get("chat", {}).get("id"))
     state["abonnes"] = sorted(abonnes)
     return nouveaux
 
@@ -234,8 +243,16 @@ def send(cfg, chats, alertes, intro=None):
     if not cfg.get("telegram_token") or not chats:
         print("[pas d'envoi Telegram]\n" + text)
         return
+    partis = []
     for chat in chats:
-        tg(cfg, "sendMessage", chat_id=chat, text=text, disable_web_page_preview=True)
+        try:
+            tg(cfg, "sendMessage", chat_id=chat, text=text, disable_web_page_preview=True)
+        except RuntimeError as e:
+            if ": 403 " in str(e):  # la personne a bloqué ou supprimé le bot
+                partis.append(chat)
+            else:
+                raise
+    return partis
 
 
 def limit(cfg, alertes):
@@ -280,7 +297,8 @@ def check_once(cfg, state):
                                                           "Rien de libre pour l'instant."))
     # Ensuite : uniquement les créneaux qui viennent de se libérer
     if new and abonnes:
-        send(cfg, abonnes, limit(cfg, group(new)), "🔔 Nouveau créneau libre !")
+        partis = send(cfg, abonnes, limit(cfg, group(new)), "🔔 Nouveau créneau libre !") or []
+        state["abonnes"] = [c for c in state.get("abonnes", []) if c not in partis]
     # On oublie les créneaux repris : s'ils se libèrent de nouveau, on réalerte.
     state.update(vus=sorted(current),
                  derniere_verif=dt.datetime.now().isoformat(timespec="seconds"))
@@ -317,6 +335,7 @@ def cmd_test(_):
     send(cfg, state.get("abonnes", []), [{"texte": "Test : le bot Paris Tennis est bien branché",
                                           "lien": CENTRE_URL.format(id=centre)}])
     print(f"Test envoyé à {len(state.get('abonnes', []))} abonné(s).")
+    print("Abonnés (identifiants Telegram) :", state.get("abonnes", []))
 
 
 def main():
