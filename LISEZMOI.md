@@ -12,6 +12,21 @@ toujours avec le lien de réservation :
 > **📅 Nouveau jour ouvert à la réservation :**
 > 🔵 Alain Mimoun, samedi 19/12 à 10h (courts 1 ou 2, 12 €)
 
+## 🎯 Sniper : le créneau de Franck en priorité
+
+Franck envoie au bot le créneau qu'il veut. Dès qu'il se libère, il reçoit une alerte 🎯 encadrée, envoyée avant toutes les autres :
+
+| Commande | Effet |
+|---|---|
+| `/viser jeudi 18h` | tous les jeudis à 18h |
+| `/viser 17/12 18h` | seulement le 17/12 |
+| `/viser jeudi 18h court 2` | un court précis |
+| `/viser` | voir ses cibles |
+| `/viser stop` | tout effacer |
+
+3 cibles maximum par personne. Si le créneau est déjà libre au moment où il le vise, l'alerte part tout de suite.
+Le bot ne réserve pas à sa place : la réservation automatique demanderait son mot de passe et n'est pas faite.
+
 Comment le bot fait la différence : si un créneau se libère sur un jour déjà ouvert à la réservation, c'est qu'il
 a été annulé puis remis en ligne. S'il apparaît sur un jour qui vient d'entrer dans la période des 14 jours, c'est
 une ouverture.
@@ -28,7 +43,7 @@ de 8h à la fermeture, sur les 14 jours ouverts à la réservation. C'est gratui
 2. Ouvrir le lien du bot qu'on lui envoie (`https://t.me/<nom_du_bot>`), puis appuyer sur **Démarrer**.
 
 Dans la minute, il reçoit la liste de ce qui est libre. Ensuite, il ne reçoit que les créneaux qui se libèrent.
-Plusieurs personnes peuvent s'abonner au même bot. Pour arrêter les alertes : envoyer `/stop` au bot (ou le bloquer). `/demo` montre un exemple de chaque alerte.
+Plusieurs personnes peuvent s'abonner au même bot. Pour arrêter les alertes : envoyer `/stop` au bot (ou le bloquer). `/demo` montre un exemple de chaque alerte, `/viser` règle le sniper.
 
 ## Mise en place (déjà faite)
 

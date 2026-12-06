@@ -233,6 +233,9 @@ def new_subscribers(cfg, state):
             nouveaux.append(chat)
         elif chat and texte.startswith("/demo"):
             envoyer_demo(cfg, chat)
+        elif chat and texte.startswith("/viser"):
+            if commande_viser(cfg, state, chat, texte[len("/viser"):].strip()):
+                state.setdefault("_cibles_a_verifier", []).append(chat)
         elif chat and texte.startswith("/stop") and chat in abonnes:
             abonnes.discard(chat)
             tg(cfg, "sendMessage", chat_id=chat,
@@ -244,11 +247,121 @@ def new_subscribers(cfg, state):
     return nouveaux
 
 
+# ---------------------------------------------------------------- Sniper : créneaux visés
+
+MAX_CIBLES = 3
+AIDE_VISER = ("🎯 <b>Sniper</b> : dis-moi le créneau que tu veux, je te préviens en priorité dès qu'il se libère.\n\n"
+              "<code>/viser jeudi 18h</code> : tous les jeudis à 18h\n"
+              "<code>/viser 17/12 18h</code> : seulement le 17/12\n"
+              "<code>/viser jeudi 18h court 2</code> : un court précis\n"
+              "<code>/viser</code> : voir tes cibles\n"
+              "<code>/viser stop</code> : tout effacer\n\n"
+              f"{MAX_CIBLES} cibles maximum.")
+
+
+def lire_cible(texte):
+    """'jeudi 18h court 2' -> {"jour": "jeudi", "heure": 18, "court": 2} (None si illisible)."""
+    t = texte.lower().replace("à", " ")
+    heure = re.search(r"\b(\d{1,2})\s*h", t) or re.search(r"\b(\d{1,2})[:h]00\b", t)
+    if not heure:
+        return None
+    cible = {"heure": int(heure.group(1))}
+    court = re.search(r"court\s*n?°?\s*(\d)", t)
+    if court:
+        cible["court"] = int(court.group(1))
+    date = re.search(r"\b(\d{1,2})/(\d{1,2})\b", t)
+    jour = next((j for j in JOURS if j in t), None)
+    if date:
+        today = dt.date.today()
+        try:
+            d = dt.date(today.year, int(date.group(2)), int(date.group(1)))
+        except ValueError:
+            return None
+        if d < today:
+            d = d.replace(year=today.year + 1)
+        cible["date"] = d.isoformat()
+    elif jour:
+        cible["jour"] = jour
+    else:
+        return None
+    return cible
+
+
+def decrire_cible(c):
+    quand = fmt_day(c["date"]) if "date" in c else f"tous les {c['jour']}s"
+    return f"{quand} à {c['heure']}h" + (f", court {c['court']}" if "court" in c else "")
+
+
+def cible_ok(c, s):
+    d = dt.date.fromisoformat(s["date"])
+    return (s["heure"] == c["heure"]
+            and (s["date"] == c["date"] if "date" in c else JOURS[d.weekday()] == c["jour"])
+            and ("court" not in c or court_number(s["court"]) == c["court"]))
+
+
+def commande_viser(cfg, state, chat, arg):
+    """Gère /viser. Renvoie True si une cible vient d'être ajoutée."""
+    cibles = state.setdefault("cibles", {})
+    mes = cibles.get(str(chat), [])
+    reponse, ajout = None, False
+    if not arg:
+        reponse = ("🎯 Tes cibles :\n" + "\n".join(f"• {html.escape(decrire_cible(c))}" for c in mes)
+                   + "\n\n<code>/viser stop</code> pour tout effacer.") if mes else AIDE_VISER
+    elif arg in ("stop", "off", "effacer", "aucun"):
+        cibles.pop(str(chat), None)
+        reponse = "🗑️ Cibles effacées. Tu continues à recevoir les alertes normales."
+    else:
+        c = lire_cible(arg)
+        jours_ok = {j.lower() for j in cfg.get("jours", JOURS)}
+        jour_c = c and (c.get("jour") or JOURS[dt.date.fromisoformat(c["date"]).weekday()])
+        if not c:
+            reponse = "🤔 Je n'ai pas compris.\n\n" + AIDE_VISER
+        elif jour_c not in jours_ok or not cfg.get("heure_min", 8) <= c["heure"] <= cfg.get("heure_max", 21):
+            reponse = (f"⚠️ Je ne surveille que le {', '.join(sorted(jours_ok, key=JOURS.index))} "
+                       f"de {cfg.get('heure_min', 8)}h à {cfg.get('heure_max', 21)}h. Demande à Simon d'élargir.")
+        elif "court" in c and cfg.get("courts") and c["court"] not in cfg["courts"]:
+            reponse = f"⚠️ Je ne surveille que les courts {', '.join(map(str, cfg['courts']))}."
+        elif c in mes:
+            reponse = "👍 Cette cible est déjà enregistrée."
+        else:
+            mes = (mes + [c])[-MAX_CIBLES:]
+            cibles[str(chat)] = mes
+            ajout = True
+            reponse = (f"🎯 Cible enregistrée : <b>{html.escape(decrire_cible(c))}</b>.\n"
+                       "Dès qu'il se libère, tu reçois une alerte 🎯 prioritaire.")
+    tg(cfg, "sendMessage", chat_id=chat, text=reponse, parse_mode="HTML")
+    return ajout
+
+
+def alertes_cibles(cfg, state, slots, new):
+    """Alerte prioritaire 🎯 pour chaque créneau visé qui vient de se libérer
+    (ou qui est déjà libre au moment où la cible est posée)."""
+    today = dt.date.today().isoformat()
+    cibles = state.get("cibles", {})
+    for chat in list(cibles):  # on oublie les cibles datées déjà passées
+        cibles[chat] = [c for c in cibles[chat] if c.get("date", today) >= today]
+        if not cibles[chat]:
+            del cibles[chat]
+    a_verifier = set(state.pop("_cibles_a_verifier", []))
+    partis = []
+    for chat, mes in cibles.items():
+        chat_id = int(chat)
+        if chat_id not in state.get("abonnes", []):
+            continue
+        source = slots if chat_id in a_verifier else new
+        touches = [s for s in source if any(cible_ok(c, s) for c in mes)]
+        if touches:
+            partis += send(cfg, [chat_id], group(touches), "🎯 TA CIBLE EST LIBRE ! Réserve vite :",
+                           style="cible") or []
+    return partis
+
+
 # Telegram ne permet pas de colorer le texte : la couleur passe par les emojis et le gras.
 STYLES = {
     "normal": {"puce": "🎾", "haut": "", "bas": ""},
     "annulation": {"puce": "🔴", "haut": "🟥🟥🟥🟥🟥🟥🟥🟥\n", "bas": "\n🟥🟥🟥🟥🟥🟥🟥🟥"},
     "ouverture": {"puce": "🔵", "haut": "", "bas": ""},
+    "cible": {"puce": "🎯", "haut": "🎯🎯🎯🎯🎯🎯🎯🎯\n", "bas": "\n🎯🎯🎯🎯🎯🎯🎯🎯"},
 }
 
 
@@ -259,7 +372,10 @@ def envoyer_demo(cfg, chat):
          "🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :", style="annulation")
     send(cfg, [chat], [{"texte": "Alain Mimoun, samedi 19/12 à 10h (courts 1 ou 2, 12 €)",
                         "lien": lien}], "📅 Nouveau jour ouvert à la réservation :", style="ouverture")
-    send(cfg, [chat], [], "☝️ Exemples : rouge = annulation, bleu = nouveau jour. Envoie /stop pour arrêter.")
+    send(cfg, [chat], [{"texte": "Alain Mimoun, jeudi 17/12 à 18h (court 2, 12 €)", "lien": lien}],
+         "🎯 TA CIBLE EST LIBRE ! Réserve vite :", style="cible")
+    send(cfg, [chat], [], "☝️ Exemples : 🔴 annulation, 🔵 nouveau jour, 🎯 ton créneau visé "
+                          "(/viser pour choisir). Envoie /stop pour arrêter.")
 
 
 def format_alertes(alertes, puce="🎾"):
@@ -275,7 +391,7 @@ def send(cfg, chats, alertes, intro=None, style="normal"):
         + ("\n\n" if intro and corps else "") + corps + st["bas"]
     if not cfg.get("telegram_token") or not chats:
         print("[pas d'envoi Telegram]\n" + text)
-        return
+        return []
     partis = []
     for chat in chats:
         try:
@@ -343,15 +459,17 @@ def check_once(cfg, state):
     # Bienvenue : la liste complète de ce qui est libre en ce moment
     if nouveaux_abonnes:
         intro = ("✅ C'est parti ! Je te préviens dès qu'un court se libère "
-                 "(🔴 rouge = annulation, 🔵 bleu = nouveau jour ouvert). /demo pour voir un exemple.\n\n"
+                 "(🔴 rouge = annulation, 🔵 bleu = nouveau jour ouvert). /demo pour voir un exemple.\n"
+                 "🎯 Nouveau : /viser jeudi 18h pour être prévenu en priorité sur TON créneau.\n\n"
                  "Voici ce qui est libre en ce moment :")
         if slots:
             send(cfg, nouveaux_abonnes, limit(cfg, group(slots)), intro)
         else:
             send(cfg, nouveaux_abonnes, [], intro.replace("Voici ce qui est libre en ce moment :",
                                                           "Rien de libre pour l'instant."))
+    # Le créneau visé passe avant tout le reste
+    partis = alertes_cibles(cfg, state, slots, new)
     # Ensuite : uniquement les créneaux qui viennent de se libérer, selon leur origine
-    partis = []
     if abonnes and annulations:
         partis += send(cfg, abonnes, limit(cfg, group(annulations)),
                        "🚨 ANNULATION ! Un court vient d'être remis en ligne, fonce :",
@@ -372,6 +490,13 @@ def cmd_surveiller(args):
     state = json.loads(STATE_PATH.read_text()) if STATE_PATH.exists() else {}
     every = max(int(cfg.get("intervalle_secondes", 60)), 30)
     fin = time.time() + args.duree * 60 if args.duree else None
+    try:  # menu « / » dans Telegram
+        tg(cfg, "setMyCommands", commands=[
+            {"command": "viser", "description": "🎯 Être prévenu en priorité sur ton créneau"},
+            {"command": "demo", "description": "Voir un exemple de chaque alerte"},
+            {"command": "stop", "description": "Arrêter les alertes"}])
+    except Exception as e:
+        print(f"menu Telegram : {e}", file=sys.stderr)
     while True:
         debut = time.time()
         try:
