@@ -19,5 +19,5 @@
   "marge_minutes": 60,
   "pause_entre_requetes": 1,
   "max_alertes_par_message": 15,
-  "intervalle_secondes": 60
+  "intervalle_secondes": 30
 }
