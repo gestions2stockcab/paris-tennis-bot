@@ -52,7 +52,8 @@ def retry(fn, essais=4):
         try:
             return fn()
         except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
-            if isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429:
+            # 404 : le site répond parfois « introuvable » une minute, puis revient : on réessaie aussi
+            if isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code not in (404, 429):
                 raise
             if pause is None:
                 raise
@@ -485,11 +486,24 @@ def check_once(cfg, state):
     return slots, new
 
 
+def ping_controle(url, ok=True):
+    """Dead man's switch : envoie un signal à un service externe (Healthchecks.io).
+    Si les signaux s'arrêtent, ce service prévient Simon. Sans effet si l'URL est vide."""
+    if not url:
+        return
+    try:
+        urllib.request.urlopen(url if ok else url.rstrip("/") + "/fail", timeout=10).read()
+    except Exception as e:  # le contrôle ne doit jamais arrêter la surveillance
+        print(f"ping contrôle : {e}", file=sys.stderr, flush=True)
+
+
 def cmd_surveiller(args):
     cfg = load_config()
     state = json.loads(STATE_PATH.read_text()) if STATE_PATH.exists() else {}
     every = max(int(cfg.get("intervalle_secondes", 60)), 30)
     fin = time.time() + args.duree * 60 if args.duree else None
+    ping_url = os.environ.get("HEALTHCHECK_URL", "").strip()
+    dernier = None  # moment de la vérification précédente, pour repérer les trous
     try:  # menu « / » dans Telegram
         tg(cfg, "setMyCommands", commands=[
             {"command": "viser", "description": "🎯 Être prévenu en priorité sur ton créneau"},
@@ -499,13 +513,19 @@ def cmd_surveiller(args):
         print(f"menu Telegram : {e}", file=sys.stderr)
     while True:
         debut = time.time()
+        if dernier and debut - dernier > every * 3:  # trou anormal entre deux vérifications
+            print(f"{dt.datetime.now():%d/%m %H:%M:%S} TROU : {int((debut - dernier) / 60)} min sans vérification",
+                  file=sys.stderr, flush=True)
+        dernier = debut
         try:
             slots, new = check_once(cfg, state)
-            # Le journal GitHub est public : on n'affiche que le nombre d'abonnés, jamais qui.
+            # Le journal est public : on n'affiche que le nombre d'abonnés, jamais qui.
             print(f"{dt.datetime.now():%d/%m %H:%M:%S} {len(slots)} réservables, {len(new)} nouveaux, "
                   f"{len(state.get('abonnes', []))} abonné(s)", flush=True)
+            ping_controle(ping_url, ok=True)
         except Exception as e:
             print(f"{dt.datetime.now():%d/%m %H:%M:%S} erreur : {e}", file=sys.stderr, flush=True)
+            ping_controle(ping_url, ok=False)
             if args.une_fois:
                 sys.exit(1)
         if args.une_fois or (fin and time.time() + every > fin):
