@@ -1,0 +1,30 @@
+# Chien de garde : toutes les 10 minutes, vérifie que la surveillance tourne ou est en file d'attente.
+# Si ce n'est pas le cas (exécution annulée, planification sautée), il la relance tout de suite.
+name: Chien de garde
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Relancer la surveillance si elle ne tourne plus
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          actives=$(gh run list --repo "$REPO" --workflow surveillance.yml --status in_progress --json databaseId --jq 'length')
+          attente=$(gh run list --repo "$REPO" --workflow surveillance.yml --status queued --json databaseId --jq 'length')
+          echo "En cours : $actives, en attente : $attente"
+          if [ "$actives" = "0" ] && [ "$attente" = "0" ]; then
+            echo "Aucune surveillance active : relance."
+            gh workflow run surveillance.yml --repo "$REPO"
+          fi
