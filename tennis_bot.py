@@ -430,6 +430,28 @@ def cmd_libres(_):
         print(f"• {a['texte']}\n  {a['lien']}")
 
 
+def message_quotidien(cfg, state, slots):
+    """Un message par jour à chaque abonné, vers 9h : preuve que la surveillance tourne.
+    Le dimanche, il sert aussi de test : si Franck le reçoit, les alertes arrivent bien."""
+    maintenant = dt.datetime.now()
+    aujourdhui = maintenant.date().isoformat()
+    if maintenant.hour < 9 or state.get("dernier_message") == aujourdhui:
+        return
+    state["dernier_message"] = aujourdhui
+    abonnes = state.get("abonnes", [])
+    if not abonnes or not cfg.get("telegram_token"):
+        return
+    entete = ("🧪 Test hebdo : si tu lis ce message, les alertes arrivent bien.\n"
+              if maintenant.weekday() == 6 else "")
+    texte = (entete + f"🟢 Surveillance active. Ce matin, {len(slots)} créneau(x) réservable(s) "
+             "sont suivis. Tu seras prévenu dès qu'un court se libère.")
+    for chat in abonnes:
+        try:
+            tg(cfg, "sendMessage", chat_id=chat, text=texte)
+        except RuntimeError as e:
+            print(f"message quotidien : {e}", file=sys.stderr, flush=True)
+
+
 def check_once(cfg, state):
     nouveaux_abonnes = new_subscribers(cfg, state)
     slots = find_free(cfg)
@@ -479,6 +501,7 @@ def check_once(cfg, state):
         partis += send(cfg, abonnes, limit(cfg, group(ouvertures)),
                        "📅 Nouveau jour ouvert à la réservation :", style="ouverture") or []
     state["abonnes"] = [c for c in state.get("abonnes", []) if c not in partis]
+    message_quotidien(cfg, state, slots)
     # On oublie les créneaux repris : s'ils se libèrent de nouveau, on réalerte.
     state.update(vus=sorted(current), jours_connus={c: sorted(j) for c, j in connus.items()},
                  derniere_verif=dt.datetime.now().isoformat(timespec="seconds"))

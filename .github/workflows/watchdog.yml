@@ -1,5 +1,6 @@
 # Chien de garde : toutes les 10 minutes, vérifie que la surveillance tourne ou est en file d'attente.
-# Si ce n'est pas le cas (exécution annulée, planification sautée), il la relance tout de suite.
+# Si ce n'est pas le cas (exécution annulée, planification sautée), il la relance tout de suite
+# et prévient Simon sur Telegram.
 name: Chien de garde
 
 on:
@@ -20,6 +21,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
         run: |
           actives=$(gh run list --repo "$REPO" --workflow surveillance.yml --status in_progress --json databaseId --jq 'length')
           attente=$(gh run list --repo "$REPO" --workflow surveillance.yml --status queued --json databaseId --jq 'length')
@@ -27,4 +30,9 @@ jobs:
           if [ "$actives" = "0" ] && [ "$attente" = "0" ]; then
             echo "Aucune surveillance active : relance."
             gh workflow run surveillance.yml --repo "$REPO"
+            if [ -n "$ADMIN_CHAT_ID" ] && [ -n "$TELEGRAM_TOKEN" ]; then
+              curl -s "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+                --data-urlencode "chat_id=${ADMIN_CHAT_ID}" \
+                --data-urlencode "text=⚠️ Le chien de garde a relancé la surveillance (elle ne tournait plus). Vérifie les logs si ça se répète." > /dev/null || true
+            fi
           fi
