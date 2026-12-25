@@ -234,6 +234,16 @@ def new_subscribers(cfg, state):
             nouveaux.append(chat)
         elif chat and texte.startswith("/demo"):
             envoyer_demo(cfg, chat)
+        elif chat and texte.startswith("/aide"):
+            tg(cfg, "sendMessage", chat_id=chat, parse_mode="HTML", text=(
+                "🆘 <b>Aide</b>\n\n"
+                "🎯 <code>/viser jeudi 18h</code> : alerte prioritaire sur ce créneau\n"
+                "🎯 <code>/viser</code> : voir tes cibles · <code>/viser stop</code> : tout effacer\n"
+                "🎾 <code>/demo</code> : voir un exemple de chaque alerte\n"
+                "🛑 <code>/stop</code> : arrêter les alertes\n\n"
+                "Les alertes arrivent dès qu'un court se libère. Pour réserver : ouvre le lien, "
+                "connecte-toi, choisis le créneau, valide le captcha, coche ton partenaire, "
+                "paye avec tes heures."))
         elif chat and texte.startswith("/viser"):
             if commande_viser(cfg, state, chat, texte[len("/viser"):].strip()):
                 state.setdefault("_cibles_a_verifier", []).append(chat)
@@ -533,6 +543,7 @@ def cmd_surveiller(args):
         tg(cfg, "setMyCommands", commands=[
             {"command": "viser", "description": "🎯 Être prévenu en priorité sur ton créneau"},
             {"command": "demo", "description": "Voir un exemple de chaque alerte"},
+            {"command": "aide", "description": "Voir les commandes et les étapes"},
             {"command": "stop", "description": "Arrêter les alertes"}])
     except Exception as e:
         print(f"menu Telegram : {e}", file=sys.stderr)
