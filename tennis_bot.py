@@ -197,8 +197,10 @@ def group(slots):
     out = []
     for (cid, centre, d, h), ss in groups.items():
         nums = [str(court_number(s["court"]) or s["court"]) for s in ss]
-        courts = ("court " + nums[0]) if len(nums) == 1 else \
-                 ("courts " + ", ".join(nums[:-1]) + " ou " + nums[-1])
+        if len(nums) == 1:
+            courts = f"1 court libre : n° {nums[0]}"
+        else:
+            courts = f"{len(nums)} courts libres : n° " + ", ".join(nums[:-1]) + " ou " + nums[-1]
         out.append({"texte": f"{centre}, {fmt_day(d)} à {h}h ({courts}, {ss[0]['prix']})",
                     "lien": CENTRE_URL.format(id=cid)})
     return out
