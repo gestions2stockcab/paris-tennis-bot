@@ -362,7 +362,9 @@ STYLES = {
     "normal": {"puce": "🎾", "haut": "", "bas": ""},
     "annulation": {"puce": "🔴", "haut": "🟥🟥🟥🟥🟥🟥🟥🟥\n", "bas": "\n🟥🟥🟥🟥🟥🟥🟥🟥"},
     "ouverture": {"puce": "🔵", "haut": "", "bas": ""},
-    "cible": {"puce": "🎯", "haut": "🎯🎯🎯🎯🎯🎯🎯🎯\n", "bas": "\n🎯🎯🎯🎯🎯🎯🎯🎯"},
+    "cible": {"puce": "🎯", "haut": "🎯🎯🎯🎯🎯🎯🎯🎯\n",
+              "bas": "\n🎯🎯🎯🎯🎯🎯🎯🎯\n<i>Étapes : ouvrir le lien, se connecter, choisir le créneau, "
+                     "valider le captcha, cocher le partenaire favori, payer avec ses heures, valider.</i>"},
 }
 
 
