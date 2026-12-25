@@ -191,6 +191,7 @@ def fmt_day(iso):
 
 def group(slots):
     """Regroupe par centre / jour / heure : un message par horaire, tous courts confondus."""
+    maintenant = dt.datetime.now()
     groups = {}
     for s in slots:
         groups.setdefault((s["centre_id"], s["centre"], s["date"], s["heure"]), []).append(s)
@@ -201,8 +202,11 @@ def group(slots):
             courts = f"1 court libre : n° {nums[0]}"
         else:
             courts = f"{len(nums)} courts libres : n° " + ", ".join(nums[:-1]) + " ou " + nums[-1]
-        out.append({"texte": f"{centre}, {fmt_day(d)} à {h}h ({courts}, {ss[0]['prix']})",
-                    "lien": CENTRE_URL.format(id=cid)})
+        out.append({"texte": f"{centre}, {fmt_day(d)} à {h}h ({courts}, {ss[0]['prix']}) "
+                             f"· repéré à {maintenant:%H:%M}",
+                    "lien": CENTRE_URL.format(id=cid), "n": len(nums)})
+    # Les créneaux avec le plus de courts libres d'abord
+    out.sort(key=lambda a: -a["n"])
     return out
 
 
