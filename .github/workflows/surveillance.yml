@@ -32,7 +32,8 @@ jobs:
         env:
           TZ: Europe/Paris
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}   # signal de vie vers Healthchecks.io
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}   # alerte Simon si le site change   # signal de vie vers Healthchecks.io
         run: python3 tennis_bot.py surveiller --duree 330
 
       - uses: actions/cache/save@v4

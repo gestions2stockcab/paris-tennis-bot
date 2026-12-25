@@ -538,6 +538,17 @@ def ping_controle(url, ok=True):
         print(f"ping contrôle : {e}", file=sys.stderr, flush=True)
 
 
+def alerter_admin(texte):
+    """Prévient Simon directement (secret ADMIN_CHAT_ID). Sans effet si le secret manque."""
+    chat, token = os.environ.get("ADMIN_CHAT_ID", "").strip(), os.environ.get("TELEGRAM_TOKEN", "").strip()
+    if not chat or not token:
+        return
+    try:
+        tg({"telegram_token": token}, "sendMessage", chat_id=chat, text=texte)
+    except Exception as e:
+        print(f"alerte admin : {e}", file=sys.stderr, flush=True)
+
+
 def cmd_surveiller(args):
     cfg = load_config()
     state = json.loads(STATE_PATH.read_text()) if STATE_PATH.exists() else {}
@@ -545,6 +556,7 @@ def cmd_surveiller(args):
     fin = time.time() + args.duree * 60 if args.duree else None
     ping_url = os.environ.get("HEALTHCHECK_URL", "").strip()
     dernier = None  # moment de la vérification précédente, pour repérer les trous
+    vides = {}  # compteur de vérifications sans dates, par centre
     try:  # menu « / » dans Telegram
         tg(cfg, "setMyCommands", commands=[
             {"command": "viser", "description": "🎯 Être prévenu en priorité sur ton créneau"},
@@ -561,6 +573,16 @@ def cmd_surveiller(args):
         dernier = debut
         try:
             slots, new = check_once(cfg, state)
+            # Garde-fou : un centre qui répond sans aucune date pendant 3 vérifications de suite
+            # signale probablement un changement du site (ou une panne déguisée).
+            for cid, jours in DERNIER_PASSAGE["jours"].items():
+                if not jours and cid not in DERNIER_PASSAGE["echecs"]:
+                    vides[cid] = vides.get(cid, 0) + 1
+                    if vides[cid] == 3:
+                        alerter_admin(f"⚠️ Le centre {cid} répond sans aucune date depuis 3 vérifications. "
+                                      "Le site a peut-être changé : vérifie le bot.")
+                else:
+                    vides[cid] = 0
             # Le journal est public : on n'affiche que le nombre d'abonnés, jamais qui.
             print(f"{dt.datetime.now():%d/%m %H:%M:%S} {len(slots)} réservables, {len(new)} nouveaux, "
                   f"{len(state.get('abonnes', []))} abonné(s)", flush=True)
